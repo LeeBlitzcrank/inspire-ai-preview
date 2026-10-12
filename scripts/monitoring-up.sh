@@ -10,8 +10,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-docker compose --env-file .env --profile monitoring up -d prometheus grafana
+docker compose --env-file .env --profile monitoring up -d \
+  prometheus grafana kibana rocketmq-dashboard
 
 echo "Prometheus: http://127.0.0.1:9090"
 echo "Grafana:    http://127.0.0.1:3000"
+echo "Kibana:     http://127.0.0.1:5601"
+echo "RocketMQ Dashboard: http://127.0.0.1:8180"
 echo "Grafana 初始账号: ${GRAFANA_ADMIN_USER:-admin} / ${GRAFANA_ADMIN_PASSWORD:-admin}"

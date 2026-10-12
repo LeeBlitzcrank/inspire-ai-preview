@@ -77,3 +77,18 @@ test('后台推荐管理页面可以打开', async ({page, request}) => {
   await expect(page.locator('.recommend-page')).toBeVisible()
   await expect(page.getByText('人工推送', {exact: true})).toBeVisible()
 })
+
+test('统一运维页面可以打开并展示监控控制台', async ({page, request}) => {
+  const login = await request.post(`${API_BASE}/admin/login`, {
+    data: {username: 'admin', password: '112233'}
+  })
+  const token = (await login.json()).data.token
+  await page.addInitScript(value => {
+    sessionStorage.setItem('adminToken', value)
+    sessionStorage.setItem('adminUser', 'admin')
+  }, token)
+  await page.goto('/#/admin/ops')
+  await expect(page.locator('.ops-page')).toBeVisible()
+  await expect(page.getByText('Grafana', {exact: true})).toBeVisible()
+  await expect(page.getByText('RocketMQ Dashboard', {exact: true})).toBeVisible()
+})
