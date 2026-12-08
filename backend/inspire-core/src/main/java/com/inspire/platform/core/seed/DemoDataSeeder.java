@@ -7,6 +7,7 @@
  */
 package com.inspire.platform.core.seed;
 
+import com.inspire.platform.common.constant.FeaturedContentIds;
 import com.inspire.platform.common.util.TitleUtil;
 import com.inspire.platform.core.config.MinioConfig;
 import com.inspire.platform.core.entity.*;
@@ -75,7 +76,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     /** 固定 ID 段：当前雪花 ID 约 2.27e17，这里从 1e17 起，绝不会撞号 */
     private static final long ID_BASE = 100_000_000_000_000_000L;
     private static final long USER_ID = ID_BASE + 1L;
-    private static final long INSPIRE_ID = ID_BASE + 100_000L;
+    private static final long INSPIRE_ID = FeaturedContentIds.FIRST_INSPIRE_ID;
     private static final long FOLDER_ID = ID_BASE + 200_000L;
     private static final long COLLECT_ID = ID_BASE + 300_000L;
     private static final long LIKE_ID = ID_BASE + 500_000L;

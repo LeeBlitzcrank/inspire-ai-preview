@@ -231,6 +231,19 @@ public class InspireController {
         return Result.success(inspireService.recommend(userId, page, size));
     }
 
+    @Operation(summary = "首页固定精选灵感", description = "返回项目内置的前 100 条固定灵感，供首页高清图片轮播")
+    @GetMapping("/public/featured")
+    public Result<List<InspireVO>> featured(
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletResponse response) {
+        response.setHeader("Cache-Control", userId == null
+                ? "public, max-age=300"
+                : "private, no-store");
+        return Result.success(inspireService.listFeatured(page, size, userId));
+    }
+
     @Operation(summary = "记录推荐反馈", description = "记录曝光、点击、收藏和跳过等推荐行为")
     @PostMapping("/recommend/event")
     public Result<Void> recommendEvent(

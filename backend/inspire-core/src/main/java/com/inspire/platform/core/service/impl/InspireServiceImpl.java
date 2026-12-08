@@ -12,6 +12,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.inspire.platform.common.constant.FeaturedContentIds;
 import com.inspire.platform.common.exception.BusinessException;
 import com.inspire.platform.common.util.TextFilter;
 import com.inspire.platform.common.validation.InputValidation;
@@ -90,6 +91,23 @@ public class InspireServiceImpl implements InspireService {
         }
         Page<InspireMain> mpPage = mainMapper.selectPage(new Page<>(page, size), wrapper);
         return toVOList(mpPage.getRecords(), loginUserId);
+    }
+
+    @Override
+    public List<InspireVO> listFeatured(int page, int size, Long loginUserId) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, Math.min(size, 20));
+        int offset = (safePage - 1) * safeSize;
+        if (offset >= FeaturedContentIds.COUNT) return Collections.emptyList();
+        int limit = Math.min(safeSize, FeaturedContentIds.COUNT - offset);
+        List<InspireMain> rows = mainMapper.selectList(Wrappers.lambdaQuery(InspireMain.class)
+                .eq(InspireMain::getStatus, 1)
+                .eq(InspireMain::getDeleted, 0)
+                .ge(InspireMain::getId, FeaturedContentIds.FIRST_INSPIRE_ID)
+                .le(InspireMain::getId, FeaturedContentIds.LAST_INSPIRE_ID)
+                .orderByAsc(InspireMain::getId)
+                .last("LIMIT " + limit + " OFFSET " + offset));
+        return toVOList(rows, loginUserId);
     }
 
     @Override
@@ -594,6 +612,7 @@ public class InspireServiceImpl implements InspireService {
     public InspireMain update(Long id, InspireUpdateRequest req, Long userId) {
         checkUserExists(userId);
         InputValidation.requirePositive(id, "灵感");
+        rejectFeaturedMutation(id);
         InspireMain m = mainMapper.selectById(id);
         if (m == null || m.getDeleted() == 1) {
             throw new BusinessException("灵感不存在");
@@ -666,6 +685,7 @@ public class InspireServiceImpl implements InspireService {
     @Override
     public void deleteById(Long id, Long userId) {
         checkUserExists(userId);
+        rejectFeaturedMutation(id);
         InspireMain m = mainMapper.selectById(id);
         if (m == null || m.getDeleted() == 1) {
             return;
@@ -680,6 +700,12 @@ public class InspireServiceImpl implements InspireService {
                 java.util.Map.of("inspireId", m.getId(), "operation", "DELETE"));
         feedService.deleteInspire(m.getId());
         contentCacheService.evictPublicContent();
+    }
+
+    private void rejectFeaturedMutation(Long id) {
+        if (FeaturedContentIds.contains(id)) {
+            throw new BusinessException("首页精选灵感已固定，不能编辑或删除");
+        }
     }
 
     @Override @Transactional

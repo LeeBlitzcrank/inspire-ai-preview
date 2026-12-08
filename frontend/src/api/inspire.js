@@ -118,6 +118,7 @@ export const adminRejectInspire = (id) => request.put(`/admin/inspire/${id}/reje
 
 // 推荐结果对登录用户是私有的，不能走跨用户共享的前端 GET 缓存。
 export const getRecommendList = (params) => request.get('/inspire/public/recommend', { params })
+export const getFeaturedList = (params) => request.get('/inspire/public/featured', { params })
 export const recordRecommendEvent = (data) => request.post('/inspire/recommend/event', data)
 
 // ===== 关注 =====

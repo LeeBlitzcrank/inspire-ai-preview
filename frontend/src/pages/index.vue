@@ -16,7 +16,7 @@
     </div>
     <!-- 选项卡 -->
     <div class="tab-bar">
-     <span class="tab-item" :class="{active: activeTab==='recommend'}" @click="switchTab('recommend')">👇 推荐卡片</span>
+     <span class="tab-item" :class="{active: activeTab==='recommend'}" @click="switchTab('recommend')">👇 精选轮播</span>
      <span class="tab-item" :class="{active: activeTab==='category'}" @click="switchTab('category')">📋 灵感分类</span>
    </div>
 
@@ -108,7 +108,7 @@
   <!-- 推荐卡片滑动（完全对照demo） -->
   <div v-if="activeTab === 'recommend'" class="swipe-section" style="padding:0 0 18px;">
     <div style="text-align:center;margin-bottom:14px;">
-      <h1 style="font-size:28px;background:linear-gradient(90deg,#409eff,#a855f7);-webkit-background-clip:text;color:transparent;margin-bottom:4px;">灵感推荐</h1>
+      <h1 style="font-size:28px;background:linear-gradient(90deg,#409eff,#a855f7);-webkit-background-clip:text;color:transparent;margin-bottom:4px;">精选灵感</h1>
       <p class="tip" style="color:#999;font-size:14px;">拖动卡片左右滑动，左滑跳过，右滑收藏</p>
     </div>
     <div class="swipe-container" style="width:100%;max-width:360px;height:460px;margin:0 auto;position:relative;">
@@ -117,7 +117,7 @@
            @mousemove="onSwipeMove" @touchmove="onSwipeMove"
            @mouseup="onSwipeEnd" @touchend="onSwipeEnd"
            @click="goDetailSwipe">
-        <img v-if="currentCard && currentCard.img" :src="thumbOf(currentCard.img)" class="card-bg">
+        <img v-if="currentCard && currentCard.img" :src="currentCard.img" class="card-bg">
         <div v-else class="card-bg" style="background:linear-gradient(135deg,#667eea,#764ba2)"></div>
         <div class="card-mask">
           <div v-if="currentCard.recommendReason" class="recommend-reason">
@@ -186,15 +186,14 @@ import {useRouter} from 'vue-router'
 import {ElMessage} from '@/utils/uiFeedback.js'
 import {
   getCategoryTree,
+  getFeaturedList,
   getFollowing,
   getFollowingFeed,
   getInspireList,
-  getRecommendList,
   getUnreadCount,
   recordRecommendEvent
 } from '@/api/inspire.js'
 import {startConversation} from '@/api/message.js'
-import {thumbOf} from '@/utils/media.js'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -357,7 +356,7 @@ const loadInspireList = async () => {
   listError.value = ''
   try {
     if (activeTab.value === 'recommend') {
-      const res = await getRecommendList({ page: currentPage.value, size: 10 })
+      const res = await getFeaturedList({ page: currentPage.value, size: 10 })
             console.log("[SWIPE] recommend API response:", JSON.stringify(res.data ? res.data.slice(0,2) : null))
       if (res.data && res.data.length > 0) inspireList.value.push(...res.data)
       if (!res.data || res.data.length < 10) hasMore.value = false
@@ -458,13 +457,22 @@ const advanceAfterCollect = ref(false)
   }))
   const bgStyle = computed(() => {
     var c = currentCard.value
-    if (c && c.img) return { backgroundImage: 'url(' + thumbOf(c.img) + ')' }
+    if (c && c.img) return { backgroundImage: 'url(' + c.img + ')' }
     return { background: 'linear-gradient(135deg,#667eea,#764ba2)' }
   })
 
   watch(swipeCards, (val) => {
     if (val && val.length > 0) console.log("[SWIPE] swipeCards[0]:", JSON.stringify(val[0]))
   }, { deep: true })
+
+  // 高清图按需加载：提前预取下一张，避免翻卡后再等待网络。
+  watch(currentIndex, (index) => {
+    const next = swipeCards.value[index + 1]
+    if (next?.img) {
+      const image = new Image()
+      image.src = next.img
+    }
+  })
   
   
   function typeFromTag(tag) {
@@ -476,8 +484,9 @@ const advanceAfterCollect = ref(false)
     return 'food'
   }
   
-  /** 推荐卡片：每批 10 条，读完自动再取下一批（第 11 条会去查 11-20 条） */
-  const RECOMMEND_BATCH = 10
+  /** 首页固定精选：只轮播项目内置的前 100 条 */
+  const FEATURED_TOTAL = 100
+  const FEATURED_BATCH = 10
   const recommendPage = ref(1)
   const recommendHasMore = ref(true)
   const recommendLoading = ref(false)
@@ -524,17 +533,17 @@ const advanceAfterCollect = ref(false)
     recommendLoading.value = true
     const page = reset ? 1 : recommendPage.value
     try {
-      const res = await getRecommendList({ page, size: RECOMMEND_BATCH })
+      const res = await getFeaturedList({ page, size: FEATURED_BATCH })
       const list = (res.data || []).map(toSwipeCard)
       if (reset) {
         swipeCards.value = list
         currentIndex.value = 0
-        recommendPage.value = 1
+        recommendPage.value = 2
       } else {
         const seen = new Set(swipeCards.value.map(c => String(c.inspireId)))
         swipeCards.value.push(...list.filter(c => !seen.has(String(c.inspireId))))
       }
-      recommendHasMore.value = list.length >= RECOMMEND_BATCH
+      recommendHasMore.value = page * FEATURED_BATCH < FEATURED_TOTAL
       if (!reset) recommendPage.value = page + 1
     } catch (e) {
       console.error(e)

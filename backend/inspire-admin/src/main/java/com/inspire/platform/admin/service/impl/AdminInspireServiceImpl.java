@@ -13,6 +13,7 @@ import com.inspire.platform.admin.dto.InspireAdminListVO;
 import com.inspire.platform.admin.mapper.InspireMainMapper;
 import com.inspire.platform.admin.mapper.InspireMainRow;
 import com.inspire.platform.admin.service.AdminInspireService;
+import com.inspire.platform.common.constant.FeaturedContentIds;
 import com.inspire.platform.common.exception.BusinessException;
 import com.inspire.platform.common.validation.InputValidation;
 import com.inspire.platform.common.validation.ValidationConstants;
@@ -67,6 +68,7 @@ public class AdminInspireServiceImpl implements AdminInspireService {
     }
     @Override
     public void block(Long id) {
+        rejectFeaturedMutation(id);
         InspireMainRow row = inspireMainMapper.selectById(id);
         if (row == null) {
             throw new BusinessException("灵感不存在，ID=" + id);
@@ -76,6 +78,7 @@ public class AdminInspireServiceImpl implements AdminInspireService {
     }
     @Override
     public void unblock(Long id) {
+        rejectFeaturedMutation(id);
         InspireMainRow row = inspireMainMapper.selectById(id);
         if (row == null) {
             throw new BusinessException("灵感不存在，ID=" + id);
@@ -86,6 +89,7 @@ public class AdminInspireServiceImpl implements AdminInspireService {
     
     @Override @Transactional
     public void approve(Long id) {
+        rejectFeaturedMutation(id);
         InspireMainRow m = inspireMainMapper.selectById(id);
         if (m == null || m.getDeleted() == 1) {
             throw new BusinessException("灵感不存在");
@@ -97,6 +101,7 @@ public class AdminInspireServiceImpl implements AdminInspireService {
 
     @Override @Transactional
     public void reject(Long id) {
+        rejectFeaturedMutation(id);
         InspireMainRow m = inspireMainMapper.selectById(id);
         if (m == null || m.getDeleted() == 1) {
             throw new BusinessException("灵感不存在");
@@ -104,6 +109,12 @@ public class AdminInspireServiceImpl implements AdminInspireService {
         m.setStatus(3);
         inspireMainMapper.updateById(m);
         System.out.println("[审核] 拒绝: id=" + id);
+    }
+
+    private void rejectFeaturedMutation(Long id) {
+        if (FeaturedContentIds.contains(id)) {
+            throw new BusinessException("首页固定精选灵感不能下架、上架或审核修改");
+        }
     }
 
     @Override
