@@ -28,8 +28,10 @@ import {closeErrorDialog as close, errorDialogState as state} from '@/utils/erro
   position: fixed;
   left: var(--device-ui-left, 0px);
   top: var(--device-ui-top, 0px);
-  width: var(--device-ui-width, 100vw);
-  height: var(--device-ui-height, 100vh);
+  width: var(--device-ui-design-width, var(--device-ui-width, 100vw));
+  height: var(--device-ui-design-height, var(--device-ui-height, 100vh));
+  transform: scale(var(--device-ui-scale, 1));
+  transform-origin: top left;
   border-radius: var(--device-ui-radius, 0);
   z-index: 12000;
   display: flex;

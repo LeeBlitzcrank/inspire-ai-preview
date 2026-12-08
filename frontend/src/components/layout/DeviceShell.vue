@@ -69,20 +69,29 @@ function updateClock() {
 
 function updateOverlayBounds() {
   const root = document.documentElement
-  if (!props.enabled || !viewportRef.value) {
+  if (!props.enabled || !canvasRef.value) {
     root.style.setProperty('--device-ui-left', '0px')
     root.style.setProperty('--device-ui-top', '0px')
     root.style.setProperty('--device-ui-width', `${window.innerWidth}px`)
     root.style.setProperty('--device-ui-height', `${window.visualViewport?.height || window.innerHeight}px`)
     root.style.setProperty('--device-ui-radius', '0px')
+    root.style.setProperty('--device-ui-scale', '1')
+    root.style.setProperty('--device-ui-design-width', `${window.innerWidth}px`)
+    root.style.setProperty('--device-ui-design-height', `${window.visualViewport?.height || window.innerHeight}px`)
     return
   }
-  const rect = viewportRef.value.getBoundingClientRect()
+  // body 级弹窗需要和 device-canvas 使用同一逻辑画布与缩放，
+  // 不能只取 viewport 的物理尺寸，否则小屏下字号、间距和宽高会失真。
+  const rect = canvasRef.value.getBoundingClientRect()
+  const scale = rect.width / LOGICAL_WIDTH
   root.style.setProperty('--device-ui-left', `${rect.left}px`)
   root.style.setProperty('--device-ui-top', `${rect.top}px`)
   root.style.setProperty('--device-ui-width', `${rect.width}px`)
   root.style.setProperty('--device-ui-height', `${rect.height}px`)
   root.style.setProperty('--device-ui-radius', '0 0 35px 35px')
+  root.style.setProperty('--device-ui-scale', `${scale}`)
+  root.style.setProperty('--device-ui-design-width', `${LOGICAL_WIDTH}px`)
+  root.style.setProperty('--device-ui-design-height', `${LOGICAL_HEIGHT}px`)
 }
 
 function fitLayout() {

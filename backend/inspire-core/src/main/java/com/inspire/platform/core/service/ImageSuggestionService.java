@@ -18,6 +18,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -44,6 +45,11 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class ImageSuggestionService {
 
+    private static final int SOURCE_IMAGE_WIDTH = 800;
+    private static final int SOURCE_IMAGE_QUALITY = 72;
+    private static final int PREVIEW_IMAGE_MAX_BYTES = 10 * 1024;
+    private static final int MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
+
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(8))
@@ -60,7 +66,7 @@ public class ImageSuggestionService {
     @Value("${inspire.image.cdn-domain:https://img.20sherry.com}")
     private String cdnDomain;
 
-    @Cacheable(value = "suggestImages", key = "#keyword + ':' + #page")
+    @Cacheable(value = "suggestImages", key = "'v2:' + #keyword + ':' + #page")
     public List<String> suggest(String keyword, int page) {
         String cleanKeyword = cleanKeyword(keyword);
         List<String> urls = searchUnsplash(cleanKeyword, page);
@@ -98,7 +104,7 @@ public class ImageSuggestionService {
         }
         if (candidates.isEmpty()) return "";
         int index = Math.floorMod(Objects.hash(title, seed), candidates.size());
-        String cached = cacheRemoteImage(candidates.get(index), false);
+        String cached = cacheRemoteImage(candidates.get(index));
         return cached == null ? "" : cached;
     }
 
@@ -131,8 +137,9 @@ public class ImageSuggestionService {
             if (results != null && results.isArray()) {
                 for (com.fasterxml.jackson.databind.JsonNode item : results) {
                     com.fasterxml.jackson.databind.JsonNode node = item.get("urls");
-                    if (node != null && node.get("small") != null) {
-                        urls.add(node.get("small").asText());
+                    String optimized = optimizedUnsplashUrl(node);
+                    if (!optimized.isBlank()) {
+                        urls.add(optimized);
                     }
                 }
             }
@@ -141,6 +148,33 @@ public class ImageSuggestionService {
                     keyword, page, e.getMessage());
         }
         return urls;
+    }
+
+    /**
+     * Unsplash 的 raw 地址支持通过 CDN 参数缩放和压缩。
+     * 先限制为 800px、JPEG q72，并额外生成 10KB 以内的缩略图。
+     */
+    private String optimizedUnsplashUrl(com.fasterxml.jackson.databind.JsonNode urls) {
+        if (urls == null) return "";
+        com.fasterxml.jackson.databind.JsonNode source = urls.get("raw");
+        if (source == null || source.asText().isBlank()) {
+            source = urls.get("small");
+        }
+        if (source == null || source.asText().isBlank()) {
+            source = urls.get("regular");
+        }
+        if (source == null || source.asText().isBlank()) return "";
+        String url = source.asText()
+                .replaceAll("([?&])(w|q|fm|fit|crop)=[^&]*", "")
+                .replace("?&", "?")
+                .replaceAll("&&+", "&")
+                .replaceAll("[?&]$", "");
+        String separator = url.contains("?") ? "&" : "?";
+        return url + separator
+                + "w=" + SOURCE_IMAGE_WIDTH
+                + "&q=" + SOURCE_IMAGE_QUALITY
+                + "&fm=jpg"
+                + "&fit=max";
     }
 
     private String cleanKeyword(String keyword) {
@@ -153,24 +187,25 @@ public class ImageSuggestionService {
     }
 
     private String cacheRemoteImage(String sourceUrl) {
-        return cacheRemoteImage(sourceUrl, true);
-    }
-
-    private String cacheRemoteImage(String sourceUrl, boolean withVariants) {
         try {
             String hash = HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256")
                             .digest(sourceUrl.getBytes(StandardCharsets.UTF_8))
             ).substring(0, 40);
-            String key = "upload/ai-suggest/" + hash + ".jpg";
-            String cdnUrl = cdnDomain.replaceAll("/+$", "") + "/" + key;
+            String fullKey = "upload/ai-suggest/" + hash + "-full.jpg";
+            String previewKey = "upload/ai-suggest/" + hash + "-thumb.webp";
+            String fullCdnUrl = cdnDomain.replaceAll("/+$", "") + "/" + fullKey;
 
             try {
                 minioClient.statObject(StatObjectArgs.builder()
                         .bucket(minioConfig.getBucket())
-                        .object(key)
+                        .object(fullKey)
                         .build());
-                return cdnUrl;
+                minioClient.statObject(StatObjectArgs.builder()
+                        .bucket(minioConfig.getBucket())
+                        .object(previewKey)
+                        .build());
+                return fullCdnUrl;
             } catch (Exception ignored) {
                 // 尚未缓存，继续下载。
             }
@@ -181,22 +216,38 @@ public class ImageSuggestionService {
                     .header("User-Agent", "Mozilla/5.0 (compatible; InspireAI/1.0)")
                     .GET()
                     .build();
-            HttpResponse<byte[]> response = HTTP_CLIENT.send(
-                    request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200 || response.body() == null || response.body().length == 0) {
+            HttpResponse<InputStream> response = HTTP_CLIENT.send(
+                    request, HttpResponse.BodyHandlers.ofInputStream());
+            if (response.statusCode() != 200 || response.body() == null) return null;
+            byte[] bytes;
+            try (InputStream input = response.body()) {
+                bytes = input.readNBytes(MAX_SOURCE_IMAGE_BYTES + 1);
+            }
+            if (bytes.length == 0 || bytes.length > MAX_SOURCE_IMAGE_BYTES) {
+                log.warn("AI 配图超过大小限制或内容为空: url={}, bytes={}",
+                        sourceUrl, bytes.length);
                 return null;
             }
-
-            byte[] bytes = response.body();
+            byte[] preview = imageVariantService.compressWebpUnder(bytes, PREVIEW_IMAGE_MAX_BYTES);
+            if (preview == null || preview.length == 0) {
+                log.warn("AI 配图缩略图压缩失败: url={}", sourceUrl);
+                return null;
+            }
             minioClient.putObject(PutObjectArgs.builder()
                     .bucket(minioConfig.getBucket())
-                    .object(key)
+                    .object(fullKey)
                     .stream(new ByteArrayInputStream(bytes), bytes.length, -1)
                     .contentType("image/jpeg")
                     .build());
-            if (!withVariants) return cdnUrl;
-            Map<Integer, String> variants = imageVariantService.uploadMinioVariants(key, bytes);
-            return variants.getOrDefault(800, cdnUrl);
+            minioClient.putObject(PutObjectArgs.builder()
+                    .bucket(minioConfig.getBucket())
+                    .object(previewKey)
+                    .stream(new ByteArrayInputStream(preview), preview.length, -1)
+                    .contentType("image/webp")
+                    .build());
+            log.info("AI 配图已缓存: full={}KB, preview={}KB",
+                    bytes.length / 1024, preview.length / 1024);
+            return fullCdnUrl;
         } catch (Exception e) {
             log.warn("AI 配图缓存失败: url={}, error={}", sourceUrl, e.getMessage());
             return null;

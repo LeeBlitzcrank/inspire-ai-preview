@@ -30,6 +30,12 @@ export function thumbOf(url, width = 400) {
   if (!url || typeof url !== 'string') return url
   url = localizeMediaUrl(url)
 
+  // AI 配图接口返回完整图；列表和卡片统一改用服务端生成的 10KB WebP 缩略图。
+  const aiPreview = /^(.*)-full\.(?:jpg|jpeg|png|webp)(\?.*)?$/i.exec(url)
+  if (aiPreview) {
+    return `${aiPreview[1]}-thumb.webp${aiPreview[2] || ''}`
+  }
+
   // 0) 上传时已生成 _w200/_w400/_w800 WebP：直接切换到最接近的档位
   const variant = /^(.*)_w(200|400|800)\.webp(\?.*)?$/.exec(url)
   if (variant) {

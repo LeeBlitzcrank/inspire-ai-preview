@@ -217,7 +217,7 @@ watch(
 .dialog-close svg { width: 17px; height: 17px; margin: auto; }
 
 .folder-list {
-  max-height: min(270px, calc(var(--device-ui-height, 100vh) * .34));
+  max-height: min(270px, calc(var(--device-ui-design-height, 100vh) * .34));
   overflow-y: auto;
   margin-top: 16px;
 }

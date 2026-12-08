@@ -17,8 +17,10 @@ html body > .el-overlay {
   top: var(--device-ui-top, 0px) !important;
   right: auto !important;
   bottom: auto !important;
-  width: var(--device-ui-width, 100vw) !important;
-  height: var(--device-ui-height, 100vh) !important;
+  width: var(--device-ui-design-width, var(--device-ui-width, 100vw)) !important;
+  height: var(--device-ui-design-height, var(--device-ui-height, 100vh)) !important;
+  transform: scale(var(--device-ui-scale, 1));
+  transform-origin: top left;
   border-radius: var(--device-ui-radius, 0);
   overflow: hidden !important;
 }
@@ -38,9 +40,9 @@ html body .el-overlay .el-overlay-message-box {
 
 html body .el-overlay .el-dialog,
 html body .el-overlay .el-message-box {
-  width: min(340px, calc(var(--device-ui-width) - 32px)) !important;
-  max-width: calc(var(--device-ui-width) - 32px) !important;
-  max-height: calc(var(--device-ui-height) - 32px) !important;
+  width: min(340px, calc(100% - 32px)) !important;
+  max-width: calc(100% - 32px) !important;
+  max-height: calc(100% - 32px) !important;
   margin: 0 !important;
   overflow: auto !important;
   border: 1px solid var(--c-primary-line);
@@ -81,7 +83,10 @@ html body .el-overlay .el-dialog__headerbtn .el-dialog__close {
 }
 
 html body .el-overlay .el-dialog__body {
-  max-height: min(60vh, calc(var(--device-ui-height, 100vh) - 190px));
+  max-height: min(
+    calc(var(--device-ui-design-height, 100vh) * .6),
+    calc(var(--device-ui-design-height, 100vh) - 190px)
+  );
   padding: 0 18px 6px !important;
   overflow: auto;
   color: var(--c-text-2);

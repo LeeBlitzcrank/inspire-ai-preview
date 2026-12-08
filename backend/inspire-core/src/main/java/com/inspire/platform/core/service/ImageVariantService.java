@@ -133,6 +133,39 @@ public class ImageVariantService {
     }
 
     private byte[] resizeToWebp(byte[] source, int width) throws Exception {
+        return resizeToWebp(source, width, 78);
+    }
+
+    /**
+     * 生成指定大小以内的 WebP 缩略图。
+     * 从较清晰尺寸开始逐步降低分辨率和质量，优先返回第一张达标图片。
+     */
+    public byte[] compressWebpUnder(byte[] source, int maxBytes) {
+        int[][] attempts = {
+                {400, 32}, {400, 22}, {360, 24}, {320, 20},
+                {280, 20}, {240, 18}, {200, 16}, {160, 14}
+        };
+        byte[] best = null;
+        for (int[] attempt : attempts) {
+            try {
+                byte[] candidate = resizeToWebp(source, attempt[0], attempt[1]);
+                if (candidate.length == 0) continue;
+                if (best == null || candidate.length < best.length) best = candidate;
+                if (candidate.length <= maxBytes) return candidate;
+            } catch (Exception e) {
+                log.debug("WebP 压缩降级失败 width={}, quality={}: {}",
+                        attempt[0], attempt[1], e.getMessage());
+            }
+        }
+        if (best == null || best.length > maxBytes) {
+            log.warn("WebP 无法压缩到目标大小: target={}KB, actual={}KB",
+                    maxBytes / 1024, best == null ? -1 : best.length / 1024);
+            return null;
+        }
+        return best;
+    }
+
+    private byte[] resizeToWebp(byte[] source, int width, int quality) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(
                 ffmpegBin,
                 "-hide_banner", "-loglevel", "error",
@@ -140,7 +173,7 @@ public class ImageVariantService {
                 "-vf", "scale=min(" + width + "\\,iw):-2",
                 "-frames:v", "1",
                 "-c:v", "libwebp",
-                "-quality", "78",
+                "-quality", String.valueOf(quality),
                 "-preset", "picture",
                 "-f", "webp",
                 "pipe:1"
