@@ -12,7 +12,7 @@ import com.inspire.platform.core.config.MinioConfig;
 import com.inspire.platform.core.entity.*;
 import com.inspire.platform.core.mapper.*;
 import com.inspire.platform.core.service.FeedService;
-import com.inspire.platform.core.service.ImageVariantService;
+import com.inspire.platform.core.service.ImageSuggestionService;
 import com.inspire.platform.core.service.es.EsSyncService;
 import com.inspire.platform.core.service.impl.InspireServiceImpl;
 import io.minio.BucketExistsArgs;
@@ -30,11 +30,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 
-import javax.imageio.ImageIO;
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -73,12 +68,9 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final MessageMapper messageMapper;
     private final MinioClient minioClient;
     private final MinioConfig minioConfig;
-    private final ImageVariantService imageVariantService;
+    private final ImageSuggestionService imageSuggestionService;
     private final FeedService feedService;
     private final EsSyncService esSyncService;
-
-    @Value("${inspire.image.cdn-domain:https://img.20sherry.com}")
-    private String cdnDomain;
 
     /** 固定 ID 段：当前雪花 ID 约 2.27e17，这里从 1e17 起，绝不会撞号 */
     private static final long ID_BASE = 100_000_000_000_000_000L;
@@ -94,6 +86,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final long MSG_ID = ID_BASE + 950_000L;
     private static final long NOTIFY_ID = ID_BASE + 990_000L;
     private static final long SERIES_ID = ID_BASE + 1_100_000L;
+    private static final int TARGET_INSPIRE_TOTAL = 1000;
 
     /** 评论填充：单条灵感目标评论量 200~300（用于详情页分页演示） */
     private static final int RICH_COMMENT_MIN = 200;
@@ -122,7 +115,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String[][] NEW_USERS = {
             {"user001", "温暖小兔", "🐰", "杭州", "200"},
             {"user002", "清爽奶茶", "🧁", "成都", "300"},
-            {"user003", "文艺胶片", "📷", "上海", "500"}
+            // 引用链会额外生成 4 条，因此主数据生成 996 条，最终演示总数固定为 1000。
+            {"user003", "文艺胶片", "📷", "上海", "496"}
     };
 
     private record CategoryChoice(Long categoryId, String categoryName,
@@ -298,8 +292,8 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         List<Long> allUsers = new ArrayList<>(userIds.values());
 
-        // 先把演示图生成进 MinIO，后面的灵感直接引用（不依赖外部图源）
-        ensureDemoImages();
+        // 图片按每条灵感的内容即时生成，这里只确保对象存储桶可用。
+        ensureDemoBucket();
         repairMissingDemoImages(allUsers);
         loadCategoryChoices();
 
@@ -325,6 +319,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         ensureMentionSamples(allUsers);
         ensureSpecialNotificationSample(allUsers);
         ensureQuotePosts(allUsers);
+        logInspireTotal();
         ensureSeries(allUsers);
         ensureFollows(allUsers);
         for (Long userId : allUsers) {
@@ -391,6 +386,18 @@ public class DemoDataSeeder implements ApplicationRunner {
         Integer c = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM inspire_main WHERE user_id = ? AND deleted = 0", Integer.class, userId);
         return c == null ? 0 : c;
+    }
+
+    private void logInspireTotal() {
+        Integer total = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM inspire_main WHERE id >= ? AND id < ? AND deleted = 0 AND status = 1",
+                Integer.class, INSPIRE_ID, SERIES_ID);
+        int actual = total == null ? 0 : total;
+        if (actual == TARGET_INSPIRE_TOTAL) {
+            log.info("[DemoSeeder] 演示灵感总数正确: {}", actual);
+        } else {
+            log.warn("[DemoSeeder] 演示灵感总数为 {}，目标为 {}", actual, TARGET_INSPIRE_TOTAL);
+        }
     }
 
     private List<Long> ensureFolders(Long userId) {
@@ -481,12 +488,13 @@ public class DemoDataSeeder implements ApplicationRunner {
             int likeCnt = likers.size();
             int collectCnt = collectors.size();
 
-            String img = demoImage(inspireId);
+            String title = buildTitle(topic);
+            String img = contentImage(inspireId, title, tag, topic);
             InspireMain m = new InspireMain();
             m.setId(inspireId);
-            m.setTitle(buildTitle(topic));
+            m.setTitle(title);
             m.setImg(img);
-            m.setImages("[\"" + img + "\",\"" + demoImage(inspireId + 7) + "\"]");
+            m.setImages("[\"" + img + "\"]");
             m.setTag(tag);
             m.setCategoryId(category.categoryId());
             m.setSubCategoryId(category.subCategoryId());
@@ -698,7 +706,7 @@ public class DemoDataSeeder implements ApplicationRunner {
             quote.setId(quoteId);
             quote.setTitle(title);
             quote.setImg(img);
-            quote.setImages("[\"" + img + "\",\"" + demoImage(quoteId + 11) + "\"]");
+            quote.setImages("[\"" + img + "\"]");
             quote.setTag(String.valueOf(source.get("tag")));
             quote.setUserId(owner);
             quote.setStatus(1);
@@ -883,42 +891,6 @@ public class DemoDataSeeder implements ApplicationRunner {
 
     // ==================== 演示图片：本地生成 + 存入 MinIO ====================
 
-    /** 预生成多少张演示图；灵感按 ID 轮询复用，避免往 MinIO 灌两千张图 */
-    private static final int DEMO_IMAGE_COUNT = 60;
-    private static final String DEMO_IMAGE_PREFIX = "upload/demo/";
-
-    /** 已就绪的演示图访问地址（公开图片直接走 CDN） */
-    private final List<String> demoImageUrls = new ArrayList<>();
-
-    /**
-     * 确保 MinIO 里有演示图。图片由代码本地画出来，不依赖 picsum 等外部图源，
-     * 这样演示环境完全自包含，离线也能看到图。
-     */
-    private void ensureDemoImages() {
-        if (!demoImageUrls.isEmpty()) return;
-        ensureDemoBucket();
-        for (int i = 0; i < DEMO_IMAGE_COUNT; i++) {
-            String key = DEMO_IMAGE_PREFIX + i + ".jpg";
-            try {
-                if (!demoImageExists(key)) {
-                    byte[] jpg = buildPlaceholderJpeg(i);
-                    minioClient.putObject(PutObjectArgs.builder()
-                            .bucket(minioConfig.getBucket())
-                            .object(key)
-                            .stream(new ByteArrayInputStream(jpg), jpg.length, -1)
-                            .contentType("image/jpeg")
-                            .build());
-                }
-                Map<Integer, String> variants = imageVariantService.ensureMinioVariants(key);
-                demoImageUrls.add(variants.getOrDefault(
-                        800, cdnDomain.replaceAll("/+$", "") + "/" + key + "?v=2"));
-            } catch (Exception e) {
-                log.warn("[DemoSeeder] 演示图生成失败 key={}: {}", key, e.getMessage());
-            }
-        }
-        log.info("[DemoSeeder] 演示图就绪 {} 张（已存入 MinIO）", demoImageUrls.size());
-    }
-
     private void ensureDemoBucket() {
         try {
             if (!minioClient.bucketExists(BucketExistsArgs.builder()
@@ -934,68 +906,47 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
     }
 
-    /**
-     * 修复早期在 MinIO 桶创建前生成的演示数据：图片对象已存在，但数据库引用为空。
-     */
+    /** 修复早期演示数据中缺失的配图，并按原始标题和分类重新生成。 */
     private void repairMissingDemoImages(List<Long> users) {
-        if (demoImageUrls.isEmpty() || users.isEmpty()) return;
+        if (users.isEmpty()) return;
         String placeholders = String.join(",", Collections.nCopies(users.size(), "?"));
-        List<Long> ids = jdbcTemplate.queryForList(
-                "SELECT id FROM inspire_main WHERE user_id IN (" + placeholders + ") "
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, title, tag FROM inspire_main WHERE user_id IN (" + placeholders + ") "
                         + "AND deleted = 0 AND (img IS NULL OR img = '' OR images IS NULL OR images = '')",
-                Long.class, users.toArray());
-        for (Long id : ids) {
-            String img = demoImage(id);
-            String images = "[\"" + img + "\",\"" + demoImage(id + 7) + "\"]";
+                users.toArray());
+        for (Map<String, Object> row : rows) {
+            long id = ((Number) row.get("id")).longValue();
+            String title = String.valueOf(row.getOrDefault("title", "灵感记录"));
+            String tag = String.valueOf(row.getOrDefault("tag", "生活"));
+            String img = contentImage(id, title, tag, tag);
             jdbcTemplate.update(
                     "UPDATE inspire_main SET img = ?, images = ? WHERE id = ?",
-                    img, images, id);
+                    img, "[\"" + img + "\"]", id);
         }
-        if (!ids.isEmpty()) {
-            log.info("[DemoSeeder] 已修复 {} 条演示灵感的空图片引用", ids.size());
+        if (!rows.isEmpty()) {
+            log.info("[DemoSeeder] 已修复 {} 条演示灵感的空图片引用", rows.size());
         }
     }
 
-    private boolean demoImageExists(String key) {
+    /**
+     * 复用创建页“AI 配图”的真实搜索链路。
+     *
+     * <p>同一分类和子分类共享一次外部检索结果，再按标题和 ID 稳定选取其中一张，
+     * 既能保证配图与主题匹配，也避免 1000 条数据发起 1000 次外部请求。</p>
+     */
+    private String contentImage(long seed, String title, String tag, String topic) {
         try {
-            minioClient.statObject(io.minio.StatObjectArgs.builder()
-                    .bucket(minioConfig.getBucket())
-                    .object(key)
-                    .build());
-            return true;
+            return imageSuggestionService.firstForContent(title, tag, topic, seed);
         } catch (Exception e) {
-            return false;
+            log.warn("[DemoSeeder] AI 配图获取失败 id={}, tag={}, topic={}: {}",
+                    seed, tag, topic, e.getMessage());
+            return "";
         }
     }
 
-    /** 生成一张确定性的渐变占位图 */
-    private byte[] buildPlaceholderJpeg(int index) throws Exception {
-        int w = 800, h = 600;
-        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = img.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        float hue = (index * 37f) % 360f / 360f;
-        g.setPaint(new java.awt.GradientPaint(0, 0, Color.getHSBColor(hue, 0.32f, 0.96f),
-                w, h, Color.getHSBColor((hue + 0.12f) % 1f, 0.45f, 0.72f)));
-        g.fillRect(0, 0, w, h);
-        g.setColor(new Color(255, 255, 255, 55));
-        for (int x = -h; x < w; x += 90) {
-            g.fillPolygon(new int[]{x, x + 30, x + 30 + h, x + h}, new int[]{0, 0, h, h}, 4);
-        }
-        g.setColor(new Color(255, 255, 255, 165));
-        g.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 42));
-        g.drawString("Inspire " + (index + 1), 48, h - 54);
-        g.dispose();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(img, "jpg", out);
-        return out.toByteArray();
-    }
-
-    /** 按灵感 ID 取一张演示图（轮询复用） */
+    /** 私信图片按消息 ID 生成一张稳定的内容型配图。 */
     private String demoImage(long seed) {
-        if (demoImageUrls.isEmpty()) return "";
-        int idx = (int) Math.abs(seed % demoImageUrls.size());
-        return demoImageUrls.get(idx);
+        return contentImage(seed, "日常灵感分享", "生活", "日常分享");
     }
 
     private String nickOf(Long uid) {

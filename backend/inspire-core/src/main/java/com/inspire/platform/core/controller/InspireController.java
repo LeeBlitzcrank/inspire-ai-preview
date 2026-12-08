@@ -9,64 +9,33 @@ package com.inspire.platform.core.controller;
 
 import com.inspire.platform.common.result.Result;
 import com.inspire.platform.common.validation.InputValidation;
-import com.inspire.platform.core.config.MinioConfig;
 import com.inspire.platform.core.dto.*;
 import com.inspire.platform.core.entity.CollectFolder;
 import com.inspire.platform.core.entity.InspireMain;
-import com.inspire.platform.core.service.ImageVariantService;
+import com.inspire.platform.core.service.ImageSuggestionService;
 import com.inspire.platform.core.service.InspireService;
 import com.inspire.platform.core.service.RecommendationService;
-import io.minio.MinioClient;
-import io.minio.PutObjectArgs;
-import io.minio.StatObjectArgs;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 @Tag(name = "灵感核心", description = "灵感列表、详情、创建、收藏、点赞")
 @RestController
 @RequestMapping("/inspire")
-@Slf4j
 @RequiredArgsConstructor
 public class InspireController {
 
     private final InspireService inspireService;
     private final RecommendationService recommendationService;
-    private final ImageVariantService imageVariantService;
-    private final MinioClient minioClient;
-    private final MinioConfig minioConfig;
-
-    @Value("${inspire.unsplash.access-key:}")
-    private String unsplashAccessKey;
-
-    @Value("${inspire.image.cdn-domain:https://img.20sherry.com}")
-    private String cdnDomain;
-
-    private static final java.net.http.HttpClient HTTP_CLIENT = java.net.http.HttpClient.newBuilder()
-            .version(java.net.http.HttpClient.Version.HTTP_1_1)
-            .build();
-
-    @PostConstruct
-    public void init() {
-        boolean hasKey = unsplashAccessKey != null && !unsplashAccessKey.isBlank();
-        log.info("Unsplash Access Key {}: prefix={}", hasKey ? "已配置" : "未配置",
-            hasKey ? unsplashAccessKey.substring(0, Math.min(10, unsplashAccessKey.length())) + "..." : "无");
-    }
+    private final ImageSuggestionService imageSuggestionService;
 
     @Operation(summary = "公开灵感列表", description = "分页+分类筛选，支持按时间/热度排序")
     @GetMapping("/public/list")
@@ -416,135 +385,12 @@ public class InspireController {
 
 
     @PostMapping("/public/suggest-images")
-    @org.springframework.cache.annotation.Cacheable(
-            value = "suggestImages",
-            key = "#body.keyword + ':' + #body.page")
     @Operation(summary = "AI 配图建议", description = "配置了 Unsplash Access Key 则搜索真实图片，否则回退到 picsum 随机占位图")
     public Result<java.util.List<String>> suggestImages(@Valid @RequestBody ImageSuggestRequest body) {
         String keyword = InputValidation.normalizeRequiredText(
                 body.getKeyword(), "配图关键词", 100);
         int page = body.getPage() == null ? 1 : body.getPage();
-        java.util.List<String> urls = new java.util.ArrayList<>();
-        
-        // 尝试 Unsplash API
-        if (unsplashAccessKey != null && !unsplashAccessKey.isBlank()) {
-            try {
-                // 截短并清理关键词（去除全角标点等 Unsplash 不支持的字符）
-                String shortKw = keyword.length() > 50 ? keyword.substring(0, 50) : keyword;
-                String clean = shortKw.replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9 ]", " ").replaceAll("\\s+", " ").trim();
-                if (clean.isEmpty()) {
-                    clean = shortKw.replaceAll("[^\\u4e00-\\u9fa5a-zA-Z0-9]", "").trim();
-                }
-                if (clean.isEmpty()) {
-                    clean = "inspiration";
-                }
-                String encoded = java.net.URLEncoder.encode(clean, "UTF-8").replace("+", "%20");
-                log.info("Unsplash URL: https://api.unsplash.com/search/photos?query={}&per_page=6&page={}", encoded, page);
-                java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create("https://api.unsplash.com/search/photos?query=" + encoded + "&per_page=6&page=" + page))
-                    .header("Authorization", "Client-ID " + unsplashAccessKey)
-                    .header("User-Agent", "Mozilla/5.0 (compatible; InspireAI/1.0)")
-                    .build();
-                java.net.http.HttpResponse<String> resp = HTTP_CLIENT.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-                log.info("Unsplash response status: {}", resp.statusCode());
-                if (resp.statusCode() == 200) {
-                    com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                    com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(resp.body());
-                    com.fasterxml.jackson.databind.JsonNode results = root.get("results");
-                    if (results != null && results.isArray()) {
-                        for (com.fasterxml.jackson.databind.JsonNode r : results) {
-                            com.fasterxml.jackson.databind.JsonNode u = r.get("urls");
-                            if (u != null && u.get("small") != null) {
-                                urls.add(u.get("small").asText());
-                            }
-                        }
-                    }
-                } else {
-                    String rspBody = resp.body();
-                    log.warn("Unsplash API 返回非200: status={}", resp.statusCode());
-                    if (rspBody != null && !rspBody.isEmpty()) {
-                        log.warn("Unsplash body: {}", rspBody.length() > 500 ? rspBody.substring(0, 500) + "..." : rspBody);
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Unsplash API 请求失败，回退到 picsum: {}", e.getMessage());
-            }
-        }
-        
-        // 回退：picsum 随机占位图（无 key 或 API 失败时使用）
-        if (urls.isEmpty() && unsplashAccessKey != null && !unsplashAccessKey.isBlank()) {
-            log.info("AI配图回退到picsum: keyword={}", keyword);
-        } else if (urls.isEmpty() && (unsplashAccessKey == null || unsplashAccessKey.isBlank())) {
-            log.info("AI配图使用picsum(未配置Unsplash): keyword={}", keyword);
-        }
-        if (urls.isEmpty()) {
-            // 回退占位图也按 page 换种子，保证「换一批」有变化
-            int seed = (keyword.hashCode() & 0x7fffffff) + page * 131;
-            for (int i = 0; i < 6; i++) {
-                urls.add("https://picsum.photos/seed/" + (seed + i) + "/400/300");
-            }
-        }
-        // 外部图源在国内网络下经常 ERR_CONNECTION_CLOSED。
-        // 首次使用后下载进 MinIO，之后直接返回 img.20sherry.com 地址。
-        java.util.List<String> cached = urls.parallelStream()
-                .map(this::cacheRemoteImage)
-                .filter(Objects::nonNull)
-                .toList();
-        if (!cached.isEmpty()) {
-            return Result.success(cached);
-        }
-
-        // 全部缓存失败时才退回实时代理，保证接口仍可用。
-        java.util.List<String> proxied = urls.stream()
-                .map(url -> "/api/file/poster-cover?url="
-                        + java.net.URLEncoder.encode(url, java.nio.charset.StandardCharsets.UTF_8))
-                .toList();
-        return Result.success(proxied);
-    }
-
-    private String cacheRemoteImage(String sourceUrl) {
-        try {
-            String hash = HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(sourceUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-            ).substring(0, 40);
-            String key = "upload/ai-suggest/" + hash + ".jpg";
-            String cdnUrl = cdnDomain.replaceAll("/+$", "") + "/" + key;
-
-            try {
-                minioClient.statObject(StatObjectArgs.builder()
-                        .bucket(minioConfig.getBucket())
-                        .object(key)
-                        .build());
-                return cdnUrl;
-            } catch (Exception ignored) {
-                // 尚未缓存，继续下载
-            }
-
-            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create(sourceUrl))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", "Mozilla/5.0 (compatible; InspireAI/1.0)")
-                    .GET()
-                    .build();
-            java.net.http.HttpResponse<byte[]> resp = HTTP_CLIENT.send(
-                    req, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() != 200 || resp.body() == null || resp.body().length == 0) {
-                return null;
-            }
-
-            byte[] bytes = resp.body();
-            minioClient.putObject(PutObjectArgs.builder()
-                    .bucket(minioConfig.getBucket())
-                    .object(key)
-                    .stream(new java.io.ByteArrayInputStream(bytes), bytes.length, -1)
-                    .contentType("image/jpeg")
-                    .build());
-            Map<Integer, String> variants = imageVariantService.uploadMinioVariants(key, bytes);
-            return variants.getOrDefault(800, cdnUrl);
-        } catch (Exception e) {
-            log.warn("AI配图缓存失败: url={}, error={}", sourceUrl, e.getMessage());
-            return null;
-        }
+        return Result.success(imageSuggestionService.suggest(keyword, page));
     }
 
 }

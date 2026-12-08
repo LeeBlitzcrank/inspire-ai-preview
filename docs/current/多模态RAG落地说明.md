@@ -282,8 +282,8 @@ bash scripts/rag-reindex.sh 1200
 {
   "code": 200,
   "data": {
-    "indexed": 1004,
-    "indexedTotal": 1004
+    "indexed": 1000,
+    "indexedTotal": 1000
   }
 }
 ```
@@ -311,9 +311,9 @@ bash scripts/rag-reindex.sh 1200
 当前本地种子库：
 
 ```text
-公开灵感：1004
-成功索引灵感：1004
-ES 文档：3011（文本 chunk + 图片 chunk）
+公开灵感：1000
+成功索引灵感：1000
+ES 文档：约 3000（文本 chunk + 图片 chunk）
 ES 向量字段：dense_vector / 768 dims
 Embedding provider：ollama:embeddinggemma:300m
 ```
@@ -329,9 +329,9 @@ bge-m3：7.43s，1024 dims，语义相关/无关差距 0.2895
 
 ```text
 阶段：completed
-成功索引：1004 / 1004
-ES 文档：3011
-总耗时：约 9 分 51 秒
+成功索引：1000 / 1000
+ES 文档：约 3000
+总耗时：约 10 分钟
 降级/失败：0
 ```
 

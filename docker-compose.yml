@@ -206,8 +206,6 @@ services:
       # 演示数据生成开关（幂等：目标用户已有数据会自动跳过）
       # 需要灌数据时：INSPIRE_DEMO_SEED=true docker compose up -d --force-recreate inspire-core
       INSPIRE_DEMO_SEED: ${INSPIRE_DEMO_SEED:-false}
-      # small=默认演示数据，large=万级压测数据
-      INSPIRE_DEMO_SCALE: ${INSPIRE_DEMO_SCALE:-small}
       INSPIRE_IMAGE_BACKFILL_VARIANTS: ${INSPIRE_IMAGE_BACKFILL_VARIANTS:-false}
     volumes:
       - ./log/inspire-core:/logs
