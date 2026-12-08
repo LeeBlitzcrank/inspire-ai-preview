@@ -142,8 +142,8 @@ public class ImageVariantService {
      */
     public byte[] compressWebpUnder(byte[] source, int maxBytes) {
         int[][] attempts = {
-                {400, 32}, {400, 22}, {360, 24}, {320, 20},
-                {280, 20}, {240, 18}, {200, 16}, {160, 14}
+                {400, 22}, {360, 20}, {320, 16}, {280, 16},
+                {240, 14}, {200, 12}, {160, 10}, {128, 10}
         };
         byte[] best = null;
         for (int[] attempt : attempts) {

@@ -47,7 +47,7 @@ public class ImageSuggestionService {
 
     private static final int SOURCE_IMAGE_WIDTH = 800;
     private static final int SOURCE_IMAGE_QUALITY = 72;
-    private static final int PREVIEW_IMAGE_MAX_BYTES = 10 * 1024;
+    private static final int PREVIEW_IMAGE_MAX_BYTES = 3 * 1024;
     private static final int MAX_SOURCE_IMAGE_BYTES = 8 * 1024 * 1024;
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
@@ -66,7 +66,7 @@ public class ImageSuggestionService {
     @Value("${inspire.image.cdn-domain:https://img.20sherry.com}")
     private String cdnDomain;
 
-    @Cacheable(value = "suggestImages", key = "'v2:' + #keyword + ':' + #page")
+    @Cacheable(value = "suggestImages", key = "'v3:' + #keyword + ':' + #page")
     public List<String> suggest(String keyword, int page) {
         String cleanKeyword = cleanKeyword(keyword);
         List<String> urls = searchUnsplash(cleanKeyword, page);
@@ -152,7 +152,7 @@ public class ImageSuggestionService {
 
     /**
      * Unsplash 的 raw 地址支持通过 CDN 参数缩放和压缩。
-     * 先限制为 800px、JPEG q72，并额外生成 10KB 以内的缩略图。
+     * 先限制为 800px、JPEG q72，并额外生成 3KB 以内的缩略图。
      */
     private String optimizedUnsplashUrl(com.fasterxml.jackson.databind.JsonNode urls) {
         if (urls == null) return "";
@@ -192,8 +192,8 @@ public class ImageSuggestionService {
                     MessageDigest.getInstance("SHA-256")
                             .digest(sourceUrl.getBytes(StandardCharsets.UTF_8))
             ).substring(0, 40);
-            String fullKey = "upload/ai-suggest/" + hash + "-full.jpg";
-            String previewKey = "upload/ai-suggest/" + hash + "-thumb.webp";
+            String fullKey = "upload/ai-suggest/v3/" + hash + "-full.jpg";
+            String previewKey = "upload/ai-suggest/v3/" + hash + "-thumb.webp";
             String fullCdnUrl = cdnDomain.replaceAll("/+$", "") + "/" + fullKey;
 
             try {
