@@ -14,6 +14,7 @@
         <div v-if="isLogin" id="icon-noti" class="icon-item" @click="goNotifications">🔔<span v-if="unreadCount > 0" class="noti-badge">{{ unreadCount > 99 ? "99+" : unreadCount }}</span></div>
       </div>
     </div>
+    <DemoEnvironmentNotice class="home-env-notice" />
     <!-- 选项卡 -->
     <div class="tab-bar">
      <span class="tab-item" :class="{active: activeTab==='recommend'}" @click="switchTab('recommend')">👇 精选轮播</span>
@@ -117,7 +118,8 @@
            @mousemove="onSwipeMove" @touchmove="onSwipeMove"
            @mouseup="onSwipeEnd" @touchend="onSwipeEnd"
            @click="goDetailSwipe">
-        <img v-if="currentCard && currentCard.img" :src="currentCard.img" class="card-bg">
+        <img v-if="currentCard && currentCard.img" :src="currentCard.img" class="card-bg"
+             loading="eager" fetchpriority="high" decoding="async" alt="">
         <div v-else class="card-bg" style="background:linear-gradient(135deg,#667eea,#764ba2)"></div>
         <div class="card-mask">
           <div v-if="currentCard.recommendReason" class="recommend-reason">
@@ -182,8 +184,9 @@ import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useAuthStore} from '@/stores/auth'
 import InspireCard from '@/components/InspireCard.vue'
 import CategoryInspireCard from '@/components/CategoryInspireCard.vue'
+import DemoEnvironmentNotice from '@/components/base/DemoEnvironmentNotice.vue'
 import {useRouter} from 'vue-router'
-import {ElMessage} from '@/utils/uiFeedback.js'
+import {confirmLogin} from '@/utils/loginPrompt.js'
 import {
   getCategoryTree,
   getFeaturedList,
@@ -250,19 +253,19 @@ const selectFollowee = (u) => {
   loadInspireList()
 }
 
-const goCreate = () => {
-  if (!sessionStorage.getItem('isLogin')) { ElMessage.warning('请先登录'); router.push('/login'); return }
+const goCreate = async () => {
+  if (!sessionStorage.getItem('isLogin')) return confirmLogin(router, '请先登录，是否前往登录页后发布灵感？')
   router.push('/create')
 }
 const goHome = () => {
   document.querySelector('.device-canvas .app-page')?.scrollTo({ top: 0, behavior: 'smooth' })
 }
-const goPersonal = () => {
-  if (!sessionStorage.getItem('isLogin')) { ElMessage.warning('请先登录账号'); router.push('/login'); return }
+const goPersonal = async () => {
+  if (!sessionStorage.getItem('isLogin')) return confirmLogin(router, '请先登录，是否前往登录页查看个人中心？')
   router.push('/personal')
 }
-const goNotifications = () => {
-  if (!sessionStorage.getItem('isLogin')) { ElMessage.warning('请先登录账号'); router.push('/login'); return }
+const goNotifications = async () => {
+  if (!sessionStorage.getItem('isLogin')) return confirmLogin(router, '请先登录，是否前往登录页查看通知？')
   router.push('/notifications')
 }
 const goDetail = (id) => {
@@ -420,7 +423,10 @@ const resetCategory = () => { activeCategory.value = ''; currentSubList.value = 
 const resetSubItem = () => { activeSubItem.value = ''; inspireList.value = [] }
 
 const handleCollect = async (targetId) => {
-  if (!sessionStorage.getItem('isLogin')) { ElMessage.warning('请先登录'); return }
+  if (!sessionStorage.getItem('isLogin')) {
+    await confirmLogin(router, '请先登录，是否前往登录页收藏灵感？')
+    return
+  }
   advanceAfterCollect.value = false
   pendingCollectId.value = targetId
   folderDialogVisible.value = true
@@ -587,7 +593,7 @@ const advanceAfterCollect = ref(false)
         pendingCollectId.value = currentCard.value.inspireId
         folderDialogVisible.value = true
       } else if (!sessionStorage.getItem('isLogin')) {
-        ElMessage.warning('请先登录')
+        confirmLogin(router, '请先登录，是否前往登录页收藏灵感？')
       }
       card.style.transform = 'translateX(0) rotate(0)'
     } else if (offsetX.value < -100) {
@@ -659,7 +665,7 @@ const nextCard = async () => {
     stopAutoAdvance()
     if (!currentCard.value?.inspireId) return
     if (!sessionStorage.getItem('isLogin')) {
-      ElMessage.warning('请先登录')
+      await confirmLogin(router, '请先登录，是否前往登录页收藏灵感？')
       return
     }
     advanceAfterCollect.value = true

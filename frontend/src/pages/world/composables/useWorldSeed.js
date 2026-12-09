@@ -9,6 +9,7 @@ import {computed, onBeforeUnmount, ref} from 'vue'
 import {useRouter} from 'vue-router'
 import {useAuthStore} from '@/stores/auth'
 import {ElMessage} from '@/utils/uiFeedback.js'
+import {confirmLogin} from '@/utils/loginPrompt.js'
 import {INPUT_LIMITS} from '@/utils/validation.js'
 import {
     clearWorldSeedCache,
@@ -230,10 +231,9 @@ export function useWorldSeed() {
     customChoice.value = choice.label
   }
 
-  const openCreate = () => {
+  const openCreate = async () => {
     if (!auth.isLogin) {
-      ElMessage.warning('请先登录后创建世界种子')
-      router.push('/login')
+      await confirmLogin(router, '请先登录，是否前往登录页创建世界种子？')
       return
     }
     view.value = 'create'
@@ -241,7 +241,7 @@ export function useWorldSeed() {
 
   const createSeed = async () => {
     if (!auth.isLogin) {
-      router.push('/login')
+      await confirmLogin(router, '请先登录，是否前往登录页创建世界种子？')
       return
     }
     if (!form.value.sourceTitle.trim()) return ElMessage.warning('请填写作品名称')
@@ -281,8 +281,7 @@ export function useWorldSeed() {
 
   const continueStory = async () => {
     if (!auth.isLogin) {
-      ElMessage.warning('请先登录后参与推演')
-      router.push('/login')
+      await confirmLogin(router, '请先登录，是否前往登录页参与世界线推演？')
       return
     }
     const line = activeLine.value

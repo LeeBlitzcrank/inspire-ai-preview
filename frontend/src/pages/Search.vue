@@ -252,6 +252,7 @@
 import {computed, onMounted, ref} from 'vue'
 import {useRouter} from 'vue-router'
 import {ElMessage} from '@/utils/uiFeedback.js'
+import {confirmLogin} from '@/utils/loginPrompt.js'
 import {getCategoryTree, getInspireList, getWordCloud, searchInspires} from '@/api/inspire.js'
 import {srcsetOf, thumbOf} from '@/utils/media.js'
 
@@ -298,19 +299,17 @@ const goDetail = (id) => {
   router.push({ name: 'InspireDetail', params: { id: String(id) } })
 }
 
-const goPersonal = () => {
+const goPersonal = async () => {
   if (!sessionStorage.getItem('isLogin')) {
-    ElMessage.warning('请先登录账号')
-    router.push('/login')
+    await confirmLogin(router, '请先登录，是否前往登录页查看个人中心？')
     return
   }
   router.push('/personal')
 }
 
-const goCreate = () => {
+const goCreate = async () => {
   if (!sessionStorage.getItem('isLogin')) {
-    ElMessage.warning('请先登录')
-    router.push('/login')
+    await confirmLogin(router, '请先登录，是否前往登录页后发布灵感？')
     return
   }
   router.push('/create')
@@ -433,7 +432,7 @@ const selectCategory = (category) => {
 
 const handleCollect = async (id) => {
   if (!sessionStorage.getItem('isLogin')) {
-    ElMessage.warning('请先登录')
+    await confirmLogin(router, '请先登录，是否前往登录页收藏灵感？')
     return
   }
   pendingCollectId.value = id

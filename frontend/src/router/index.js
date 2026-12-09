@@ -7,6 +7,7 @@
  */
 import {createRouter, createWebHashHistory} from 'vue-router'
 import NProgress from 'nprogress'
+import {ElMessageBox} from 'element-plus'
 import 'nprogress/nprogress.css'
 import {pinia} from '@/stores'
 import {useAuthStore} from '@/stores/auth'
@@ -90,14 +91,27 @@ const router = createRouter({
   routes,
   scrollBehavior() { return { top: 0, behavior: 'smooth' } }
 })
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   NProgress.start()
   // 方案C：读取全局登录态 store（启动时已从 sessionStorage 同步，零延迟）
   const auth = useAuthStore(pinia)
   auth.init()
   const adminToken = sessionStorage.getItem('adminToken')
   if (to.meta.needLogin && !auth.isLogin) {
-    next('/login')
+    try {
+      await ElMessageBox.confirm('请先登录，是否前往登录页？', '请登录', {
+        confirmButtonText: '前往登录',
+        cancelButtonText: '暂不登录',
+        type: 'warning',
+        closeOnClickModal: false,
+        closeOnPressEscape: true
+      })
+      sessionStorage.setItem('redirectPath', to.fullPath)
+      next('/login')
+    } catch {
+      NProgress.done()
+      next(false)
+    }
   }
   else if (to.meta.needAdmin && !adminToken) next('/admin/login')
   else next()

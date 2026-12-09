@@ -37,6 +37,7 @@
 
     <!-- 登录表单卡 -->
     <div class="form-wrap">
+      <DemoEnvironmentNotice class="login-env-notice" />
       <div class="form-card">
         <p class="greeting">欢迎回来 👋</p>
         <p class="subtitle">登录继续你的创作</p>
@@ -150,6 +151,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useRouter} from 'vue-router'
 import {ElMessage} from '@/utils/uiFeedback.js'
+import DemoEnvironmentNotice from '@/components/base/DemoEnvironmentNotice.vue'
 import {getLoginCaptcha, login, loginBySms, sendSmsCode} from '@/api/auth.js'
 import {clearAllTokens, setRememberMe} from '@/utils/tokenStorage.js'
 import {useAuthStore} from '@/stores/auth'
@@ -173,8 +175,8 @@ const captchaRequired = ref(false)
 const captchaImage = ref('')
 const loginMode = ref('password')
 const form = ref({
-  account: '',
-  password: '',
+  account: 'user001',
+  password: '112233',
   captchaId: '',
   captchaCode: '',
   phone: '',
@@ -527,6 +529,9 @@ const parseJwtUserId = (token) => {
   box-sizing: border-box;
   padding-left: 16px;
   padding-right: 16px;
+}
+.login-env-notice {
+  margin-bottom: 10px;
 }
 .form-card {
   background: #ffffff;

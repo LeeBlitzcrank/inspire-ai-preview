@@ -2326,10 +2326,23 @@ ollama 目前在项目里是干嘛的？
 后续除非我reset.sh y 其他情况都不要影响这100条。
 
 
+1、你没有理解我的意思。我的意思是在index页面上显示的是这100条数据的高清原图。
+2、在登陆页面默认用户填充user001 密码112233；
+在登陆页面及首页同时提示：个人演示环境受网络影响，可能会有波动；
+3、当用户没有登陆提示请登陆时，弹出是否跳转至登陆页弹窗。
 
-
-
-
+1、github 自动部署提示报错：
+(node:2543) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Fetching artifact metadata for "github-pages" in this workflow run
+Found 0 artifact(s)
+Error: Fetching artifact metadata failed. Is githubstatus.com reporting issues with API requests, Pages, or Actions? Please re-run the deployment at a later time.
+Error: Error: No artifacts named "github-pages" were found for this workflow run. Ensure artifacts are uploaded with actions/upload-artifact@v4 or later.
+    at getArtifactMetadata (/home/runner/work/_actions/actions/deploy-pages/v4/src/internal/api-client.js:85:1)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Deployment.create (/home/runner/work/_actions/actions/deploy-pages/v4/src/internal/deployment.js:66:1)
+    at main (/home/runner/work/_actions/actions/deploy-pages/v4/src/index.js:30:1)
+Error: Error: No artifacts named "github-pages" were found for this workflow run. Ensure artifacts are uploaded with actions/upload-artifact@v4 or later.
 
 
 
