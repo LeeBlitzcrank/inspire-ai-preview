@@ -14,7 +14,7 @@
         <div v-if="isLogin" id="icon-noti" class="icon-item" @click="goNotifications">🔔<span v-if="unreadCount > 0" class="noti-badge">{{ unreadCount > 99 ? "99+" : unreadCount }}</span></div>
       </div>
     </div>
-    <DemoEnvironmentNotice class="home-env-notice" />
+    <DemoEnvironmentNotice />
     <!-- 选项卡 -->
     <div class="tab-bar">
      <span class="tab-item" :class="{active: activeTab==='recommend'}" @click="switchTab('recommend')">👇 精选轮播</span>

@@ -37,7 +37,7 @@
 
     <!-- 登录表单卡 -->
     <div class="form-wrap">
-      <DemoEnvironmentNotice class="login-env-notice" />
+      <DemoEnvironmentNotice />
       <div class="form-card">
         <p class="greeting">欢迎回来 👋</p>
         <p class="subtitle">登录继续你的创作</p>
@@ -529,9 +529,6 @@ const parseJwtUserId = (token) => {
   box-sizing: border-box;
   padding-left: 16px;
   padding-right: 16px;
-}
-.login-env-notice {
-  margin-bottom: 10px;
 }
 .form-card {
   background: #ffffff;
